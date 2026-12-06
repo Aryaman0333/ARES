@@ -1,0 +1,9 @@
+.DS_Store
+/bin/
+/ares
+*.exe
+*.test
+*.out
+*.log
+.env
+.vscode/
