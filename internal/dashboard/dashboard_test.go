@@ -7,8 +7,8 @@ TAs: Muhammad Bilal, Hansen Pranata, Claire Srodawa
 Due Date: 12/07/2026
 
 Description: Exercises every dashboard API route, method/error rule, embedded asset and command classification with a mutex-protected fake DeploymentEngine. No real engine implementation is required.
-Language: Go 1.27.4 (developed with the downloaded Go toolchain).
-Ex. Packages: encoding/json, errors, fmt, io, net/http, net/http/httptest, strings, sync, testing, time; ares/internal/dashboard and ares/internal/engine.
+Language: Go 1.27.4 (verified toolchain); Go 1.20 baseline, older toolchain execution unverified.
+Ex. Packages: encoding/json, fmt, math, net/http, net/http/httptest, strings, sync, testing, time, ares/internal/engine (standard library and repository packages only).
 Execution: go test ./internal/dashboard -v
 Compilation: go test ./internal/dashboard
 Input: In-process fake engine snapshots and httptest requests; no network or sleeps.
@@ -39,8 +39,8 @@ Ex. Packages: sync, time, ares/internal/engine.
 Inheritance: Implements engine.DeploymentEngine.
 Purpose: Provides deterministic, concurrency-safe snapshots and command outcomes for handler tests.
 Public Constants/Variables: None; all fields are private.
-Constructors: newFakeEngine initializes valid idle snapshots and an empty event list.
-Methods: Status, Metrics, Events, StartRollout, Rollback, Reset.
+Constructors: newFakeEngine initializes idle snapshots and one ready event.
+Methods: Status, Metrics, Events, runCommand, StartRollout, Rollback, Reset.
 */
 type fakeEngine struct {
 	mutex       sync.Mutex               // Protects snapshots, command results and call history.
@@ -127,10 +127,10 @@ func (fake *fakeEngine) runCommand(name string) error {
 	fake.mutex.Lock()
 	defer fake.mutex.Unlock()
 	fake.calls = append(fake.calls, name)
-	if failure := fake.commandErrs[name]; failure != nil {
+	if failure := fake.commandErrs[name]; failure != nil { // Configured rejection for this command.
 		return failure
 	}
-	if update := fake.commands[name]; update != nil {
+	if update := fake.commands[name]; update != nil { // Optional state update executed while the fixture mutex is held.
 		update()
 	}
 	return nil
@@ -210,7 +210,15 @@ Parameters: t (in-out) - test reporter.
 Returns: None.
 */
 func TestCommandsAndErrorMapping(t *testing.T) {
-	fake := newFakeEngine()                                                                                                  // Concurrent-safe fake engine.
+	fake := newFakeEngine() // Concurrent-safe fake engine.
+	/*
+		Function: callback
+		Purpose: Applies a deterministic successful deployment transition under the fake engine mutex.
+		Precondition: runCommand holds fake.mutex.
+		Postcondition: Updates only the detached status value.
+		Parameters: Captured fake (in-out) - status fixture.
+		Returns: None.
+	*/
 	fake.commands["deploy"] = func() { fake.status = engine.NewDeploymentStatus("rolling_out", 90, 10, 1, 1, "collecting") } // Successful command state update protected by runCommand lock.
 	api := New(fake)                                                                                                         // Handler with deterministic state changes.
 	for _, route := range []string{"/api/deploy", "/api/rollback", "/api/reset"} {                                           // All supported command paths.
@@ -219,8 +227,8 @@ func TestCommandsAndErrorMapping(t *testing.T) {
 		if response.Code != http.StatusOK {
 			t.Errorf("POST %s status = %d body=%s", route, response.Code, response.Body.String())
 		}
-		var status map[string]any // Decoded returned status snapshot.
-		if err := json.Unmarshal(response.Body.Bytes(), &status); err != nil || status["state"] == nil {
+		var status map[string]any                                                                        // Decoded returned status snapshot.
+		if err := json.Unmarshal(response.Body.Bytes(), &status); err != nil || status["state"] == nil { // Decoded command status error and required state-field check.
 			t.Errorf("POST %s returned invalid status JSON: %s", route, response.Body.String())
 		}
 	}
@@ -309,6 +317,14 @@ func TestConcurrentSnapshotReads(t *testing.T) {
 	var wait sync.WaitGroup               // Joins all in-process API requests.
 	for index := 0; index < 20; index++ { // Bounded request count for the concurrency check.
 		wait.Add(1)
+		/*
+			Function: callback
+			Purpose: Reads one real dashboard status response concurrently with other readers.
+			Precondition: The fake engine is concurrency-safe and the wait group was incremented.
+			Postcondition: Reports any non-200 response and signals completion.
+			Parameters: Captured handler (in) - shared HTTP handler; wait (in-out) - join tracker; t (in-out) - test reporter.
+			Returns: None.
+		*/
 		go func() { // One concurrent API reader.
 			defer wait.Done()
 			response := httptest.NewRecorder() // Request-local result capture.

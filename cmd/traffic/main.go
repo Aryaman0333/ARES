@@ -7,12 +7,12 @@ TAs: Muhammad Bilal, Hansen Pranata, Claire Srodawa
 Due Date: 12/07/2026
 
 Description: Runs a bounded pool of synthetic users that repeatedly POST the agreed valid checkout payload to a local ARES origin. Workers share one timed HTTP client, observe context cancellation, close every response body, and update mutex-protected real outcome and latency counters.
-Language: Go 1.27.4 (developed with the downloaded Go toolchain).
-Ex. Packages: context, encoding/json, errors, flag, fmt, io, math, net, net/http, net/url, os, strconv, strings, sync, time (standard library only).
+Language: Go 1.27.4 (verified toolchain); Go 1.20 baseline, older toolchain execution unverified.
+Ex. Packages: context, flag, fmt, io, net/http, net/url, os, strconv, strings, sync, time (standard library and repository packages only).
 Execution: go run ./cmd/traffic --url http://127.0.0.1:8080 --users 50 --duration 120s
 Compilation: go build ./cmd/traffic
 Input: Local HTTP origin, positive worker count, duration and per-user interval; no positional args or external targets.
-Deficiencies: Workload intentionally performs valid checkout POSTs only; checkout-specific and overall workload error rates therefore share the same sample population and are labeled separately.
+Deficiencies: Workload intentionally performs valid checkout POSTs only; checkout-specific and overall workload error rates therefore share the same sample population and are labeled separately. The duration deadline cancels in-flight requests, which remain transport failures rather than being reported as successes; a healthy backend can therefore have terminal cancellation failures.
 */
 
 package main
@@ -22,7 +22,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -67,11 +66,11 @@ Methods: record, snapshot.
 type trafficStats struct {
 	mutex           sync.Mutex    // Protects all outcome counts and total latency.
 	attempts        uint64        // Number of actual HTTP request attempts.
-	completed       uint64        // Number of requests receiving an HTTP response.
+	completed       uint64        // Number of requests receiving a complete HTTP response.
 	successes       uint64        // Number of 2xx responses.
 	serverErrors    uint64        // Number of HTTP 5xx responses.
 	otherHTTPErrors uint64        // Number of non-2xx, non-5xx responses.
-	transportErrors uint64        // Number of requests ending before an HTTP response.
+	transportErrors uint64        // Number of requests failing before headers or while reading the body.
 	totalLatency    time.Duration // Sum of measured per-attempt elapsed time.
 }
 
@@ -88,11 +87,11 @@ Methods: failureCount, errorRate, avgLatency.
 */
 type statsSnapshot struct {
 	attempts        uint64        // Number of attempted requests.
-	completed       uint64        // Requests that returned an HTTP response.
+	completed       uint64        // Requests with a fully consumed HTTP response body.
 	successes       uint64        // Successful 2xx responses.
 	serverErrors    uint64        // HTTP 5xx responses.
 	otherHTTPErrors uint64        // Other non-2xx HTTP responses.
-	transportErrors uint64        // Errors with no HTTP response.
+	transportErrors uint64        // Transport errors before headers or during body consumption.
 	totalLatency    time.Duration // Aggregate observed latency.
 }
 
@@ -128,7 +127,7 @@ func main() {
 Function: validateTrafficConfig
 Purpose: Validates traffic settings and rejects every non-local or non-origin target.
 Precondition: Inputs are raw command-line or test values.
-Postcondition: Returned URL is normalized for the request path and accepted only for localhost, ::1 or 127/8.
+Postcondition: Returned URL is normalized for the request path and accepted only for localhost, ::1 or literal 127.0.0.1.
 Parameters: rawURL (in) - configured HTTP target.
 
 	users (in) - worker count.
@@ -142,14 +141,19 @@ func validateTrafficConfig(rawURL string, users int, duration time.Duration, int
 	if err != nil || parsed == nil {
 		return trafficConfig{}, fmt.Errorf("url must be a valid local HTTP origin")
 	}
-	if parsed.Scheme != "http" || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" || parsed.Path != "" && parsed.Path != "/" {
+	if parsed.Scheme != "http" || parsed.Host == "" || parsed.User != nil || parsed.Opaque != "" || parsed.RawQuery != "" || parsed.ForceQuery || strings.Contains(rawURL, "#") || parsed.RawPath != "" || parsed.Path != "" && parsed.Path != "/" {
 		return trafficConfig{}, fmt.Errorf("url must be an HTTP origin without credentials, path, query or fragment")
 	}
-	host := strings.TrimSuffix(strings.ToLower(parsed.Hostname()), ".") // Normalized host for local-only validation.
-	ip := net.ParseIP(host)                                             // Parsed IP address where the host is numeric.
-	localHost := host == "localhost" || ip != nil && (ip.IsLoopback())  // 127/8 and ::1 are recognized as loopback.
+	host := strings.ToLower(parsed.Hostname())                               // Case-normalized host; aliases and alternate loopback addresses are not in the frozen host set.
+	localHost := host == "localhost" || host == "127.0.0.1" || host == "::1" // Exact allowed hosts from Section 15.2.
 	if !localHost {
-		return trafficConfig{}, fmt.Errorf("url host must be localhost, 127.0.0.0/8 or ::1")
+		return trafficConfig{}, fmt.Errorf("url host must be localhost, 127.0.0.1 or ::1")
+	}
+	if (host == "::1") != strings.HasPrefix(parsed.Host, "[") {
+		return trafficConfig{}, fmt.Errorf("only the IPv6 literal ::1 may use brackets, and its brackets are required")
+	}
+	if strings.HasSuffix(parsed.Host, ":") {
+		return trafficConfig{}, fmt.Errorf("url port must not be empty")
 	}
 	if parsed.Port() != "" { // Explicit ports must be valid TCP port numbers.
 		port, portErr := strconv.Atoi(parsed.Port()) // Parsed explicit destination port.
@@ -192,7 +196,15 @@ func runTraffic(context context.Context, client *http.Client, settings trafficCo
 		go runUser(context, client, settings, stats, &workers) // One goroutine represents one user.
 	}
 	finished := make(chan struct{}) // Signals all workers have returned.
-	go func() {                     // Waiter does not mutate workload state.
+	/*
+		Function: callback
+		Purpose: Joins all workers and signals the progress loop to finish.
+		Precondition: Every worker was added before this callback started.
+		Postcondition: Closes finished after every worker returns.
+		Parameters: Captured workers (in-out) - wait group; finished (out) - completion channel.
+		Returns: None.
+	*/
+	go func() { // Waiter does not mutate workload state.
 		workers.Wait()
 		close(finished)
 	}()
@@ -274,9 +286,9 @@ func measureRequest(parent context.Context, client *http.Client, origin *url.URL
 		stats.record(0, err, time.Since(started))
 		return
 	}
-	_, _ = io.Copy(io.Discard, response.Body) // Consume body to permit keep-alive connection reuse.
-	_ = response.Body.Close()                 // Close every response body even if it is empty.
-	stats.record(response.StatusCode, nil, time.Since(started))
+	_, readError := io.Copy(io.Discard, response.Body)                // Consume the complete body; truncated or timed-out reads are transport failures even after 2xx headers.
+	_ = response.Body.Close()                                         // Close every response body on both complete and incomplete reads.
+	stats.record(response.StatusCode, readError, time.Since(started)) // One accounting call per attempt; failure takes precedence over the HTTP status.
 }
 
 /*

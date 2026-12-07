@@ -50,11 +50,12 @@ async function fetchProducts() {
       button.className = "checkout-button";
       button.type = "button";
       button.textContent = "SIMULATE CHECKOUT";
+      // Click callback submits this catalog product using its server-provided identity.
       button.addEventListener("click", () => checkout(product.id, product.name));
       card.append(art, info, button);
       grid.append(card);
     }
-  } catch (failure) {
+  } catch (failure) { // failure is the actual fetch, JSON or rendering error shown safely to the user.
     const message = document.createElement("p"); // Safe catalog failure message.
     message.className = "loading-card";
     message.textContent = failure.message;
@@ -75,7 +76,7 @@ async function checkout(productID, productName) {
   const dialog = document.getElementById("checkout-dialog"); // Checkout result dialog.
   const output = document.getElementById("checkout-result"); // Safe result text container.
   const buttons = document.querySelectorAll(".checkout-button"); // Prevent duplicate checkout submissions.
-  for (const button of buttons) button.disabled = true;
+  for (const button of buttons) button.disabled = true; // button is one action whose enabled state follows the current request lifecycle.
   output.className = "result-box";
   output.textContent = `Sending a real checkout request for ${productName}…`;
   dialog.showModal();
@@ -85,11 +86,11 @@ async function checkout(productID, productName) {
     if (!response.ok) throw new Error(payload.error || `Checkout failed (${response.status})`);
     output.classList.add("success");
     output.textContent = `Handled by backend ${payload.version}. Simulated total: $${Number(payload.total).toFixed(2)}.${payload.free_shipping ? " Version v2 includes the free-shipping demo feature." : ""}`;
-  } catch (failure) {
+  } catch (failure) { // failure is the actual fetch, JSON or rendering error shown safely to the user.
     output.classList.add("failure");
     output.textContent = `The backend returned a checkout failure: ${failure.message}`;
   } finally {
-    for (const button of buttons) button.disabled = false;
+    for (const button of buttons) button.disabled = false; // button is one action whose enabled state follows the current request lifecycle.
   }
 }
 

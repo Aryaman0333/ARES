@@ -7,10 +7,10 @@ TAs: Muhammad Bilal, Hansen Pranata, Claire Srodawa
 Due Date: 12/07/2026
 
 Description: Runs one local synthetic storefront backend with a fixed two-item catalog, exact checkout JSON validation, controllable latency and probabilistic real HTTP 500 failures. HTML assets are embedded so v1 and v2 use the same UI.
-Language: Go 1.27.4 (developed with the downloaded Go toolchain).
-Ex. Packages: bytes, embed, encoding/json, errors, flag, fmt, io, math, math/rand, net, net/http, os, strconv, strings, time (standard library only).
+Language: Go 1.27.4 (verified toolchain); Go 1.20 baseline, older toolchain execution unverified.
+Ex. Packages: bytes, embed, encoding/json, errors, flag, fmt, io, math, math/rand, net, net/http, os, strconv, strings, time (standard library and repository packages only).
 Execution: go run ./demo --port 8081 --version v1 --error-rate 0; start a second process with --port 8082 --version v2.
-Compilation: go build ./demo
+Compilation: go build -o /tmp/ares-demo ./demo
 Input: Command-line flags and HTTP requests to 127.0.0.1 only.
 Deficiencies: Simulated checkout has no persistence, payments or authentication. Injected failures and latency are demonstration fixtures, not production behavior.
 */
@@ -125,7 +125,15 @@ Parameters: version (in) - response backend version.
 Returns: Handler for mounting on the demo listener or httptest server.
 */
 func newDemoHandler(version string, errorRate float64, latency time.Duration) http.Handler {
-	mux := http.NewServeMux()                                                       // Isolated route table per backend instance.
+	mux := http.NewServeMux() // Isolated route table per backend instance.
+	/*
+		Function: callback
+		Purpose: Serves the storefront root and rejects unknown non-API paths.
+		Precondition: The immutable demo handler configuration is validated.
+		Postcondition: Writes one asset or JSON 404 response.
+		Parameters: response (out) - HTTP response; request (in) - current request; captured configuration/fixtures (in-out) - route-specific state.
+		Returns: None.
+	*/
 	mux.HandleFunc("/", func(response http.ResponseWriter, request *http.Request) { // Route storefront and unknown non-API paths.
 		if request.URL.Path != "/" {
 			writeDemoError(response, http.StatusNotFound, "not found", "")
@@ -133,12 +141,36 @@ func newDemoHandler(version string, errorRate float64, latency time.Duration) ht
 		}
 		serveDemoAsset(response, request, "web/index.html", "text/html; charset=utf-8")
 	})
+	/*
+		Function: callback
+		Purpose: Serves the shared embedded stylesheet.
+		Precondition: Embedded stylesheet exists.
+		Postcondition: Delegates GET/HEAD and method handling to serveDemoAsset.
+		Parameters: response (out) - HTTP response; request (in) - current request; captured configuration/fixtures (in-out) - route-specific state.
+		Returns: None.
+	*/
 	mux.HandleFunc("/style.css", func(response http.ResponseWriter, request *http.Request) { // Serve shared storefront styles.
 		serveDemoAsset(response, request, "web/style.css", "text/css; charset=utf-8")
 	})
+	/*
+		Function: callback
+		Purpose: Serves the shared embedded storefront behavior.
+		Precondition: Embedded JavaScript exists.
+		Postcondition: Delegates GET/HEAD and method handling to serveDemoAsset.
+		Parameters: response (out) - HTTP response; request (in) - current request; captured configuration/fixtures (in-out) - route-specific state.
+		Returns: None.
+	*/
 	mux.HandleFunc("/app.js", func(response http.ResponseWriter, request *http.Request) { // Serve shared storefront behavior.
 		serveDemoAsset(response, request, "web/app.js", "text/javascript; charset=utf-8")
 	})
+	/*
+		Function: callback
+		Purpose: Serializes the frozen synthetic catalog for GET requests.
+		Precondition: Handler is initialized.
+		Postcondition: Returns only copied catalog values or the documented method error.
+		Parameters: response (out) - HTTP response; request (in) - current request; captured configuration/fixtures (in-out) - route-specific state.
+		Returns: None.
+	*/
 	mux.HandleFunc("/products", func(response http.ResponseWriter, request *http.Request) { // Return the fixed synthetic catalog.
 		if request.Method != http.MethodGet {
 			writeDemoError(response, http.StatusMethodNotAllowed, "method not allowed", http.MethodGet)
@@ -150,6 +182,14 @@ func newDemoHandler(version string, errorRate float64, latency time.Duration) ht
 		}
 		writeDemoJSON(response, http.StatusOK, catalog)
 	})
+	/*
+		Function: callback
+		Purpose: Validates checkout, applies cancellable fixture latency and returns an actual success or injected HTTP 500.
+		Precondition: Handler configuration is valid.
+		Postcondition: Only valid checkout requests incur injected latency or failures.
+		Parameters: response (out) - HTTP response; request (in) - checkout body/context; captured version, errorRate and latency (in) - immutable validated configuration.
+		Returns: None.
+	*/
 	mux.HandleFunc("/checkout", func(response http.ResponseWriter, request *http.Request) { // Validate and simulate one checkout request.
 		if request.Method != http.MethodPost {
 			writeDemoError(response, http.StatusMethodNotAllowed, "method not allowed", http.MethodPost)
@@ -222,8 +262,8 @@ func decodeCheckout(body io.Reader) (float64, error) {
 	if err != nil || fieldName != "product_id" {
 		return 0, fmt.Errorf("checkout request may contain only product_id")
 	}
-	var productID string // Required catalog identifier decoded as a JSON string.
-	if err := decoder.Decode(&productID); err != nil {
+	var productID string                               // Required catalog identifier decoded as a JSON string.
+	if err := decoder.Decode(&productID); err != nil { // Product identifier decoding failure.
 		return 0, fmt.Errorf("product_id must be a string")
 	}
 	if decoder.More() { // Reject additional fields, including duplicate product_id keys.
@@ -233,8 +273,8 @@ func decodeCheckout(body io.Reader) (float64, error) {
 	if err != nil || closing != json.Delim('}') {
 		return 0, fmt.Errorf("checkout request must contain one JSON object")
 	}
-	var trailing any // Additional JSON value, if any, is rejected.
-	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
+	var trailing any                                               // Additional JSON value, if any, is rejected.
+	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) { // Trailing-value result; only normal EOF is valid.
 		return 0, fmt.Errorf("checkout request must contain exactly one JSON object")
 	}
 	if strings.TrimSpace(productID) == "" {

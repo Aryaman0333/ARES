@@ -1,7 +1,7 @@
 /*
 Assignment: Language Study Project - Part 3; Authors: Aryaman Mehra & Mayur Valecha; Course: CSc 372; Instructor: L. McCann; TAs: Muhammad Bilal, Hansen Pranata, Claire Srodawa; Due Date: 12/07/2026.
 Description: Polls the real local dashboard API, renders rollout and metrics snapshots using safe text nodes, and dispatches guarded commands.
-Language: JavaScript (vanilla, browser). External packages: none. Execution: embedded and served from /app.js. Input: documented dashboard JSON API. Deficiencies: browser verification is pending.
+Language: JavaScript (vanilla, browser). External packages: none. Execution: embedded and served from /app.js. Input: documented dashboard JSON API. Deficiencies: API snapshots are separate reads, not an atomic cross-endpoint transaction; no post-promotion monitoring is added by the UI.
 */
 "use strict";
 
@@ -140,41 +140,66 @@ function renderSnapshots(status, metrics) {
   element("stage-rate").textContent = `${formatNumber(metrics.stage_canary.error_rate, 1)}%`;
   element("stage-latency").textContent = `${formatNumber(metrics.stage_canary.avg_latency_ms, 1)} ms`;
   const rolling = status.state === "rolling_out"; // Whether candidate weight changes are in progress.
-  element("deploy-button").disabled = rolling || status.state === "promoted";
-  element("rollback-button").disabled = !rolling && status.state !== "promoted";
-  element("reset-button").disabled = rolling;
+  element("deploy-button").disabled = commandInProgress || rolling || status.state === "promoted";
+  element("rollback-button").disabled = commandInProgress || (!rolling && status.state !== "promoted");
+  element("reset-button").disabled = commandInProgress || rolling;
   element("state-card").dataset.state = status.state;
 }
 
 let pollInProgress = false; // Prevents overlapping one-second polling requests.
 let commandInProgress = false; // Prevents duplicate state-changing submissions.
+let commandFeedback = ""; // Last rejected command reason, retained until the next command starts.
+let pollingFeedback = ""; // Current connection error, cleared independently after a successful poll.
+const pollTimeoutMS = 5000; // Finite lifetime of a status/metrics/events batch, including response-body decoding.
+
+/*
+Function: renderFeedback
+Purpose: Displays independent command and polling feedback in the existing notice area.
+Precondition: Dashboard DOM exists.
+Postcondition: A successful poll cannot erase a rejected-command message.
+Parameters: None.
+Returns: None.
+*/
+function renderFeedback() {
+  element("notice").textContent = [commandFeedback, pollingFeedback].filter(Boolean).join(" · ");
+}
 
 /*
 Function: refreshDashboard
 Purpose: Polls status, metrics and event history in parallel and presents disconnected state on failure.
 Precondition: Dashboard DOM and same-origin API are available.
-Postcondition: The UI reflects one completed poll; overlapping polls are skipped.
+Postcondition: All sibling requests settle before the guard is released; failed or timed-out batches are canceled and later polling can recover.
 Parameters: None.
 Returns: Promise resolving after the poll settles.
 */
 async function refreshDashboard() {
   if (pollInProgress) return;
   pollInProgress = true;
+  const controller = new AbortController(); // One cancellation scope for all three HTTP requests and their body reads.
+  // Timeout callback aborts the entire batch; it never starts another poll.
+  const timeout = window.setTimeout(() => controller.abort(), pollTimeoutMS); // Upper bound on a stalled batch.
+  const requests = ["/api/status", "/api/metrics", "/api/events"].map((path) => requestJSON(path, { signal: controller.signal })); // Concurrent requests sharing one abort signal; path (in) names an endpoint.
   try {
-    const [status, metrics, events] = await Promise.all([requestJSON("/api/status"), requestJSON("/api/metrics"), requestJSON("/api/events")]); // Coherent-enough live API read set.
+    const [status, metrics, events] = await Promise.all(requests); // Separate API snapshots; no cross-endpoint atomicity is assumed.
     renderSnapshots(status, metrics);
     renderEvents(events);
     element("connection-dot").className = "dot online";
     element("connection-label").textContent = "API connected";
     element("updated-at").textContent = `Updated ${new Date().toLocaleTimeString()}`;
-    element("notice").textContent = "";
-  } catch (failure) {
+    pollingFeedback = "";
+    renderFeedback();
+  } catch (failure) { // failure is the actual fetch, JSON or rendering error shown safely to the user.
+    controller.abort(); // Cancel siblings immediately rather than leaving them alive behind a rejected Promise.all.
     element("connection-dot").className = "dot offline";
     element("connection-label").textContent = "API unavailable";
     element("updated-at").textContent = "Live data is stale";
-    element("notice").textContent = failure.message;
+    pollingFeedback = failure.name === "AbortError" ? "Dashboard refresh timed out; retrying automatically." : failure.message;
+    renderFeedback();
     for (const button of document.querySelectorAll(".button")) button.disabled = true; // Unknown state makes controls unavailable until a fresh snapshot succeeds.
   } finally {
+    window.clearTimeout(timeout);
+    controller.abort();
+    await Promise.allSettled(requests); // Cancellation is asynchronous: keep the guard until every sibling has actually settled.
     pollInProgress = false;
   }
 }
@@ -190,20 +215,26 @@ Returns: Promise resolving after command and refresh complete.
 async function runCommand(endpoint) {
   if (commandInProgress) return;
   commandInProgress = true;
-  for (const button of document.querySelectorAll(".button")) button.disabled = true;
+  commandFeedback = "";
+  renderFeedback();
+  for (const button of document.querySelectorAll(".button")) button.disabled = true; // Every action stays disabled while a command is pending.
   try {
     await requestJSON(endpoint, { method: "POST" });
     await refreshDashboard();
-  } catch (failure) {
-    element("notice").textContent = failure.message;
+  } catch (failure) { // failure is the actual fetch, JSON or rendering error shown safely to the user.
+    commandFeedback = failure.message;
+    renderFeedback();
   } finally {
     commandInProgress = false;
     await refreshDashboard();
   }
 }
 
+// Click callback dispatches the documented deploy command; no event payload is consumed.
 element("deploy-button").addEventListener("click", () => runCommand("/api/deploy"));
+// Click callback dispatches the documented manual rollback command.
 element("rollback-button").addEventListener("click", () => runCommand("/api/rollback"));
+// Click callback dispatches the documented reset command.
 element("reset-button").addEventListener("click", () => runCommand("/api/reset"));
 refreshDashboard();
 window.setInterval(refreshDashboard, 1000);

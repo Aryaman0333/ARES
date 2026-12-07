@@ -7,12 +7,12 @@ TAs: Muhammad Bilal, Hansen Pranata, Claire Srodawa
 Due Date: 12/07/2026
 
 Description: Implements the localhost admin JSON API and serves embedded dashboard assets. Route dispatch is exact; JSON is fully marshaled before headers are written so encoding failures cannot leave partial successful responses.
-Language: Go 1.27.4 (developed with the downloaded Go toolchain).
-Ex. Packages: embed, encoding/json, errors, io/fs, net/http, strings; ares/internal/engine (standard library plus this repository).
-Execution: go run . (through the root application).
+Language: Go 1.27.4 (verified toolchain); Go 1.20 baseline, older toolchain execution unverified.
+Ex. Packages: embed, encoding/json, errors, io/fs, net/http, strings, ares/internal/engine (standard library and repository packages only).
+Execution: go test ./internal/dashboard; future root application mounts New on the admin listener.
 Compilation: go test ./internal/dashboard
 Input: In-memory engine.DeploymentEngine implementation supplied by main or tests; HTTP requests on the admin listener.
-Deficiencies: Localhost-only demonstration API; no authentication or persistence by design. Verification is pending until the implementation is complete.
+Deficiencies: Localhost-only demonstration API; no authentication or persistence by design. Separate API snapshots are not atomic across endpoints; combined engine/application wiring is outside this package.
 */
 
 package dashboard
@@ -40,6 +40,14 @@ Parameters: deployment (in) - implementation of the frozen DeploymentEngine inte
 Returns: HTTP handler ready to mount on the admin listener.
 */
 func New(deployment engine.DeploymentEngine) http.Handler {
+	/*
+		Function: callback
+		Purpose: Routes one admin request to exact API or embedded-asset handling.
+		Precondition: New received a non-nil engine interface.
+		Postcondition: Dispatches one documented route without exposing engine fields.
+		Parameters: response (out) - HTTP response; request (in) - admin input; deployment (in-out) - concurrency-safe shared engine interface.
+		Returns: None.
+	*/
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) { // Route one incoming admin request.
 		path := request.URL.Path                                // Exact path used for route selection.
 		if strings.HasPrefix(path, "/api/") || path == "/api" { // API paths have distinct JSON errors and cache rules.

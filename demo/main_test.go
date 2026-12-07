@@ -7,8 +7,8 @@ TAs: Muhammad Bilal, Hansen Pranata, Claire Srodawa
 Due Date: 12/07/2026
 
 Description: Tests demo catalog, exact checkout validation, version-specific success payloads, deterministic configured failures, asset methods, JSON error schemas and invalid startup configuration with httptest.
-Language: Go 1.27.4 (developed with the downloaded Go toolchain).
-Ex. Packages: encoding/json, io, net/http, net/http/httptest, strings, testing, time (standard library only).
+Language: Go 1.27.4 (verified toolchain); Go 1.20 baseline, older toolchain execution unverified.
+Ex. Packages: io, net/http, net/http/httptest, strings, testing, time (standard library and repository packages only).
 Execution: go test ./demo -v
 Compilation: go test ./demo
 Input: Local httptest requests and deterministic error percentages; no external network.
@@ -55,6 +55,7 @@ Parameters: t (in-out) - test reporter.
 Returns: None.
 */
 func TestCheckoutResponsesAndFailureRates(t *testing.T) {
+	// testCase holds one independent scenario; the unused index is irrelevant.
 	for _, testCase := range []struct {
 		version string // Backend version to report.
 		product string // Valid catalog item.
@@ -116,7 +117,7 @@ func TestCheckoutValidation(t *testing.T) {
 			t.Errorf("body %q = %d %s", body, response.Code, response.Body.String())
 		}
 	}
-	if total, err := decodeCheckout(io.NopCloser(strings.NewReader(`{"product_id":"mug"}`))); err != nil || total != 12.5 {
+	if total, err := decodeCheckout(io.NopCloser(strings.NewReader(`{"product_id":"mug"}`))); err != nil || total != 12.5 { // Decoded product total and unexpected validation error.
 		t.Errorf("valid mug decode = %v, %v", total, err)
 	}
 }
@@ -175,6 +176,7 @@ func TestDemoConfigValidation(t *testing.T) {
 	if valid != nil {
 		t.Fatalf("valid config: %v", valid)
 	}
+	// testCase holds one independent scenario; the unused index is irrelevant.
 	for _, testCase := range []struct {
 		port      int           // Candidate loopback port.
 		version   string        // Candidate configured version.
@@ -188,7 +190,7 @@ func TestDemoConfigValidation(t *testing.T) {
 		{port: 8081, version: "v1", errorRate: 101},
 		{port: 8081, version: "v1", errorRate: 0, latency: -time.Second},
 	} { // Each invalid setup must fail before server startup.
-		if err := validateDemoConfig(testCase.port, testCase.version, testCase.errorRate, testCase.latency); err == nil {
+		if err := validateDemoConfig(testCase.port, testCase.version, testCase.errorRate, testCase.latency); err == nil { // Expected startup validation rejection.
 			t.Errorf("accepted invalid configuration: %+v", testCase)
 		}
 	}
