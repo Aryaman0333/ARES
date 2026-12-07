@@ -12,7 +12,7 @@ Ex. Packages: encoding/json, errors, math, reflect, strings, testing, time; ares
 Execution: go test ./internal/engine
 Compilation: go test -c ./internal/engine
 Input: Deterministic in-process fixtures; no network, sleeps or external data.
-Deficiencies: Tests cover the shared Phase 0 contract only; no engine behavior or end-to-end demo exists.
+Deficiencies: These tests cover shared value construction, accessors and JSON encoding only. Runtime engine behavior is covered by the other engine tests; this file does not verify dashboard/demo integration or end-to-end application behavior.
 */
 
 package engine_test

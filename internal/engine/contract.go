@@ -12,7 +12,7 @@ Ex. Packages: encoding/json, time (standard library only).
 Execution: go test ./internal/engine (library; no executable yet).
 Compilation: go build ./internal/engine
 Input: Constructor arguments from future engine, dashboard mocks and application wiring.
-Deficiencies: Phase 0 only. Proxy, controller, metrics collection, configuration validation and HTTP components are not implemented. Constructors copy supplied values without semantic validation; the producing engine must maintain snapshot invariants.
+Deficiencies: This file defines shared values and interfaces, not runtime behavior. Constructors copy supplied values without semantic validation; engine construction validates Config, and snapshot producers must maintain the documented invariants. JSON decoding into private DTO fields is not provided.
 */
 
 package engine
