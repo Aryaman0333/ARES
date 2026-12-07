@@ -1,0 +1,46 @@
+<!--
+Assignment: Language Study Project - Part 3; Authors: Aryaman Mehra & Mayur Valecha; Course: CSc 372; Instructor: L. McCann; TAs: Muhammad Bilal, Hansen Pranata, Claire Srodawa; Due Date: 12/07/2026.
+Description: Responsive live control room for the ARES rollout proxy. Loads only local embedded resources and displays real API snapshots.
+Language: HTML5. External packages: none. Execution: served by the Go admin listener at /. Input: same-origin dashboard API. Deficiencies: no authentication; local classroom demonstration only.
+-->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>ARES · Rollout Control</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="ARES dashboard home"><span class="brand-mark">A</span><span><strong>ARES</strong><small>ROLLOUT CONTROL</small></span></a>
+    <div class="connection"><span id="connection-dot" class="dot"></span><span id="connection-label">Connecting</span><span class="separator">·</span><span id="updated-at">Waiting for API</span></div>
+  </header>
+  <main class="shell">
+    <section class="hero">
+      <div><p class="eyebrow">DEPLOYMENT OVERVIEW</p><h1>Release with confidence.</h1><p class="intro">Watch real traffic move between stable and canary while ARES evaluates each rollout stage.</p></div>
+      <div id="state-card" class="state-card"><span class="state-kicker">CURRENT STATE</span><strong id="state-value">Loading</strong><span id="reason-value">Connecting to the local admin API…</span></div>
+    </section>
+    <section class="controls panel" aria-label="Deployment controls">
+      <div><p class="eyebrow">ACTIONS</p><h2>Deployment controls</h2><p class="muted">Commands take effect on future traffic selections.</p></div>
+      <div class="button-row"><button id="deploy-button" class="button primary" type="button">Start rollout <span aria-hidden="true">↗</span></button><button id="rollback-button" class="button" type="button">Rollback</button><button id="reset-button" class="button quiet" type="button">Reset</button></div>
+    </section>
+    <section class="grid metrics-grid" aria-label="Traffic and backend metrics">
+      <article class="panel traffic-panel"><div class="section-heading"><div><p class="eyebrow">INTENDED ROUTING</p><h2>Traffic split</h2></div><span id="stage-pill" class="pill">Stage —</span></div><div class="split-labels"><span><i class="legend stable"></i>Stable <strong id="stable-weight">—</strong></span><span><i class="legend canary"></i>Canary <strong id="canary-weight">—</strong></span></div><div class="split-bar" role="img" aria-label="Intended stable and canary traffic split"><span id="stable-bar" class="stable-fill"></span><span id="canary-bar" class="canary-fill"></span></div><p class="footnote">Weights are intended percentages; actual request distribution varies.</p></article>
+      <article class="panel rps-panel"><p class="eyebrow">LIVE THROUGHPUT</p><div class="big-number"><span id="rps-value">—</span><small>req/s</small></div><p class="muted">Completed requests in the recent one-second window</p></article>
+    </section>
+    <section class="backend-grid" aria-label="Backend performance">
+      <article class="panel backend-card stable-card"><div class="backend-title"><span class="backend-icon">S</span><div><p class="eyebrow">ORIGINAL BACKEND</p><h2>Stable</h2></div><span class="backend-tag">BASELINE</span></div><div class="backend-stats"><div><span>Requests</span><strong id="stable-requests">—</strong></div><div><span>Errors</span><strong id="stable-errors">—</strong></div><div><span>Error rate</span><strong id="stable-rate">—</strong></div><div><span>Avg latency</span><strong id="stable-latency">—</strong></div></div><p id="stable-health" class="health-note">Waiting for traffic</p></article>
+      <article class="panel backend-card canary-card"><div class="backend-title"><span class="backend-icon">C</span><div><p class="eyebrow">CANDIDATE BACKEND</p><h2>Canary</h2></div><span class="backend-tag">CANDIDATE</span></div><div class="backend-stats"><div><span>Requests</span><strong id="canary-requests">—</strong></div><div><span>Errors</span><strong id="canary-errors">—</strong></div><div><span>Error rate</span><strong id="canary-rate">—</strong></div><div><span>Avg latency</span><strong id="canary-latency">—</strong></div></div><p id="canary-health" class="health-note">Waiting for traffic</p></article>
+    </section>
+    <section class="grid lower-grid">
+      <article class="panel stage-panel"><div class="section-heading"><div><p class="eyebrow">ROLLOUT EVIDENCE</p><h2>Current stage</h2></div><span class="pill subtle">Canary only</span></div><div class="stage-metrics"><div><span>Samples collected</span><strong id="stage-requests">—</strong></div><div><span>Errors</span><strong id="stage-errors">—</strong></div><div><span>Error rate</span><strong id="stage-rate">—</strong></div><div><span>Avg latency</span><strong id="stage-latency">—</strong></div></div><p class="footnote">Zero samples means health is unknown, not proven.</p></article>
+      <article class="panel events-panel"><div class="section-heading"><div><p class="eyebrow">AUDIT TRAIL</p><h2>Deployment events</h2></div><span id="event-count" class="pill subtle">0 events</span></div><ol id="event-list" class="event-list"><li class="empty-event">Waiting for deployment events…</li></ol></article>
+    </section>
+    <div id="notice" class="notice" role="status" aria-live="polite"></div>
+    <footer>ARES · Local canary rollout demonstration <span>Metrics reflect completed HTTP requests.</span></footer>
+  </main>
+</body>
+</html>

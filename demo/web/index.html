@@ -1,0 +1,26 @@
+<!--
+Assignment: Language Study Project - Part 3; Authors: Aryaman Mehra & Mayur Valecha; Course: CSc 372; Instructor: L. McCann; TAs: Muhammad Bilal, Hansen Pranata, Claire Srodawa; Due Date: 12/07/2026.
+Description: Shared synthetic storefront for both local demo backend versions. The page loads the real catalog and submits real same-origin checkouts.
+Language: HTML5. External packages: none. Execution: served by go run ./demo at /. Input: /products and /checkout HTTP endpoints. Deficiencies: demonstration only; no ordering or payment.
+-->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Ares Supply · Demo Store</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="masthead"><a class="wordmark" href="/" aria-label="Ares Supply home"><span class="symbol">A</span><span>ARES <small>SUPPLY CO.</small></span></a><span class="demo-label"><i></i> LOCAL DEMO STOREFRONT</span></header>
+  <main>
+    <section class="intro"><div class="intro-copy"><p class="eyebrow">BUILT FOR THE LONG RUN</p><h1>Everyday goods.<br><em>Reliable by design.</em></h1><p>Meet two essentials from the ARES collection. Your checkout request travels through the live rollout proxy and tells you which version answered.</p><a class="scroll-link" href="#collection">Explore the collection <span aria-hidden="true">↓</span></a></div><div class="intro-art" aria-hidden="true"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="art-center"><span>A</span></div><span class="art-caption">ARES / FIELD KIT 01</span></div></section>
+    <section id="collection" class="collection"><div class="collection-heading"><div><p class="eyebrow">THE COLLECTION</p><h2>Made for daily rituals.</h2></div><p>Two simple objects. One real checkout path.</p></div><div id="products" class="product-grid"><div class="loading-card">Loading the live product catalog…</div></div></section>
+    <section class="explainer"><span class="explainer-mark">↗</span><div><p class="eyebrow">A LIVE SYSTEMS DEMO</p><h2>Your request is doing more than checking out.</h2><p>ARES gradually routes customer traffic between two backend versions. Use the deployment dashboard to observe the split, inspect real request outcomes, and trigger a healthy or faulty rollout.</p></div><a href="http://127.0.0.1:9090/" target="_blank" rel="noreferrer">Open rollout dashboard <span aria-hidden="true">↗</span></a></section>
+  </main>
+  <footer><span>ARES SUPPLY CO.</span><span>All products and purchases are synthetic · Local demonstration only</span></footer>
+  <dialog id="checkout-dialog" class="checkout-dialog" aria-labelledby="checkout-title"><button id="close-dialog" class="close-dialog" type="button" aria-label="Close">×</button><p class="eyebrow">CHECKOUT RESULT</p><h2 id="checkout-title">Request complete</h2><div id="checkout-result" class="result-box" role="status" aria-live="polite"></div><button id="done-button" class="checkout-button" type="button">Back to collection</button></dialog>
+</body>
+</html>
